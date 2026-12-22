@@ -8,7 +8,7 @@ import httpx
 
 from bot import handle, plan
 from commands import parse, TZ
-from yougile import YouGile, resolve
+from yougile import YouGile, card, prepare, resolve
 
 NOW = datetime(2026, 12, 31, 20, tzinfo=TZ)
 
@@ -90,11 +90,57 @@ class Tests(unittest.TestCase):
             resolve("Иван", {"a": "Иван А", "b": "Иван Б"})
 
 
+class RegressionTests(unittest.TestCase):
+    def due(self, text):
+        value = parse("Создай задачу " + text, NOW).get("due")
+        return value and value.strftime("%d.%m %H:%M")
+
+    def test_numbers_in_title(self):
+        self.assertEqual(parse("Создай задачу Позвонить в 2 банка", NOW),
+                         {"op": "create", "title": "Позвонить в 2 банка"})
+        cmd = parse("Создай задачу Переезд в 3 офис завтра", NOW)
+        self.assertEqual(cmd["title"], "Переезд в 3 офис")
+        self.assertEqual(cmd["due"].hour, 18)
+
+    def test_times(self):
+        self.assertEqual(self.due("Х завтра в 10"), "01.01 10:00")
+        self.assertEqual(self.due("Х в 10 завтра"), "01.01 10:00")
+        self.assertEqual(self.due("Х в 9 вечера"), "31.12 21:00")
+        self.assertEqual(self.due("Х в 12 вечера"), "01.01 00:00")
+        self.assertEqual(self.due("Х завтра в 12 вечера"), "02.01 00:00")
+
+    def test_unsupported_dates(self):
+        for text in ["через 2 часа", "в следующую пятницу", "до пятницы",
+                     "25 декабря", "в понедельник утром"]:
+            with self.subTest(text), self.assertRaises(ValueError):
+                self.due("Отчёт " + text)
+
+    def test_words_kept(self):
+        for title in ["Разобрать отчёт за сегодня", "Найти ответственный банк"]:
+            self.assertEqual(parse("Создай задачу " + title, NOW), {"op": "create", "title": title})
+        self.assertEqual(parse("Создай задачу Счёт ответственный Иван", NOW)["person"], "Иван")
+        self.assertEqual(parse("Закрой задачу 1, пожалуйста", NOW)["completed"], True)
+        self.assertEqual(parse("Покажи мои задачи", NOW), {"op": "list"})
+
+    def test_names(self):
+        users = {"1": "Иван Петров", "2": "Семён Ким", "3": "Мария Ли"}
+        for name, uid in [("Ивана", "1"), ("Ивана Петрова", "1"), ("Семен", "2"), ("Марию", "3")]:
+            self.assertEqual(resolve(name, users), [uid])
+        with self.assertRaises(ValueError):
+            resolve("Александра", {"a": "Александр", "b": "Александра"})
+
+    def test_description_html(self):
+        _, patch = prepare({"description": "если x<5 и y>3"}, None, {})
+        self.assertEqual(patch["description"], "если x&lt;5 и y&gt;3")
+        self.assertIn("если x<5 и y>3", card({"title": "t", **patch}, {}))
+        self.assertIn("один\nдва", card({"title": "t", "description": "<p>один</p><p>два</p>"}, {}))
+
+
 class TelegramTests(unittest.IsolatedAsyncioTestCase):
     async def test_confirm_once(self):
         api = Mock()
         ctx = SimpleNamespace(bot_data={"api": api, "allowed": {1}}, user_data={})
-        msg = AsyncMock(text="Создай задачу Оплата", voice=None)
+        msg = AsyncMock(text="Создай задачу Оплата", voice=None, date=NOW)
         user = SimpleNamespace(id=2)
         update = SimpleNamespace(effective_user=user, effective_message=msg,
                                  effective_chat=SimpleNamespace(type="private"), callback_query=None)

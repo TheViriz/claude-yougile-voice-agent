@@ -13,6 +13,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CallbackQueryHandler, MessageHandler, filters
 
 from agent import model, transcribe, understand
+from commands import TZ
 from yougile import YouGile, card, prepare
 
 load_dotenv(Path(__file__).with_name(".env"), interpolate=False)
@@ -30,6 +31,22 @@ HELP = """Напишите или скажите одну команду.
 
 Номера берутся из последнего /tasks. Имена — из /users. Время по Бишкеку. Без времени дата означает 18:00. Назначение заменяет всех исполнителей.
 /cancel отменяет черновик. /id показывает ваш ID."""
+
+
+class Redact(logging.Formatter):
+    """Убирает ключи из сообщений и трассировок."""
+    def format(self, record):
+        text = super().format(record)
+        for name in ("TELEGRAM_BOT_TOKEN", "YOUGILE_API_KEY"):
+            if os.getenv(name):
+                text = text.replace(os.getenv(name), "***")
+        return text
+
+
+def setup_logging():
+    handler = logging.StreamHandler()
+    handler.setFormatter(Redact("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    logging.basicConfig(level=logging.WARNING, handlers=[handler])
 
 
 async def send_lines(msg, lines):
@@ -129,7 +146,7 @@ async def handle(update, context):
             except Exception:
                 raise ValueError("Не удалось распознать речь. Проверьте загрузку Whisper через bot.py model.") from None
             await msg.reply_text("Распознано — " + text[:3000])
-        command, normalized = await asyncio.to_thread(understand, text)
+        command, normalized = await asyncio.to_thread(understand, text, msg.date.astimezone(TZ))
         if normalized:
             await msg.reply_text("Понял как — " + normalized[:3000])
         result = await asyncio.to_thread(plan, api, state, command)
@@ -150,7 +167,7 @@ async def handle(update, context):
 
 
 async def report(update, context):
-    print("Ошибка обработки", type(context.error).__name__)
+    logging.error("Ошибка обработки", exc_info=context.error)
     if update and update.effective_message:
         await update.effective_message.reply_text("Ошибка обработки. Перед повтором проверьте /tasks.")
 
@@ -180,7 +197,7 @@ def main():
     allowed = {int(x.strip()) for x in ids.split(",") if x.strip()}
     if allowed and not (key and column):
         sys.exit("Заполните YOUGILE_API_KEY и YOUGILE_COLUMN_ID.")
-    logging.disable(logging.CRITICAL)
+    setup_logging()
     app = Application.builder().token(token).concurrent_updates(False).build()
     app.bot_data.update(api=api, allowed=allowed)
     app.add_handler(CallbackQueryHandler(handle))

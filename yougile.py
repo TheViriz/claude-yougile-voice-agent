@@ -1,6 +1,6 @@
 import re
 from datetime import datetime
-from html import unescape
+from html import escape, unescape
 
 import httpx
 
@@ -58,10 +58,29 @@ class YouGile:
         return uid
 
 
+def normalize(s):
+    return s.casefold().replace("ё", "е")
+
+
+def forms(word):
+    """Именительный падеж и основные окончания косвенных."""
+    stem, last = word[:-1], word[-1:]
+    if last == "а":
+        return {word, *(stem + e for e in ("ы", "и", "е", "у", "ой"))}
+    if last == "я":
+        return {word, *(stem + e for e in ("и", "е", "ю", "ей"))}
+    if last in ("й", "ь"):
+        return {word, *(stem + e for e in ("я", "ю", "ем", "е", "и"))}
+    return {word, *(word + e for e in ("а", "у", "ом", "е"))}
+
+
 def resolve(name, users):
-    name = name.casefold()
-    matches = [uid for uid, full in users.items()
-               if name in (uid.casefold(), full.casefold(), *full.casefold().split())]
+    words = normalize(name).split()
+    matches = []
+    for uid, full in users.items():
+        known = set().union(*(forms(part) for part in normalize(full).split()))
+        if name.casefold() == uid.casefold() or (words and all(w in known for w in words)):
+            matches.append(uid)
     if len(matches) != 1:
         raise ValueError("Не нашёл одного совпадения. Укажите полное имя или UUID из /users.")
     return matches
@@ -69,6 +88,8 @@ def resolve(name, users):
 
 def prepare(command, old, users):
     patch = {k: command[k] for k in ("title", "description", "completed") if k in command}
+    if "description" in patch:
+        patch["description"] = escape(patch["description"], quote=False).replace("\n", "<br>")
     if "person" in command:
         patch["assigned"] = resolve(command["person"], users)
     if "due" in command:
@@ -88,5 +109,6 @@ def card(task, users, details=True):
     title = task["title"].replace("\n", " ")
     if not details:
         return f"{title[:100]} · {date} · {people[:60] or 'не назначен'}"
-    desc = unescape(re.sub("<[^>]*>", "", task.get("description") or ""))
+    desc = re.sub(r"<br\s*/?>|</(?:p|div|li)>", "\n", task.get("description") or "", flags=re.I)
+    desc = unescape(re.sub(r"</?[a-zA-Z][^>]*>", "", desc)).strip()
     return f"{title}\nСрок (Бишкек) — {date}\nИсполнители — {people or 'нет'}\n{desc[:1800]}".strip()

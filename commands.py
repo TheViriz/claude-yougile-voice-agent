@@ -6,11 +6,34 @@ TZ = ZoneInfo("Asia/Bishkek")
 DAYS = "понедельник вторник среду четверг пятницу субботу воскресенье".split()
 HOURS = "ноль час два три четыре пять шесть семь восемь девять десять одиннадцать двенадцать".split()
 NUM = {word: i for i, word in enumerate(HOURS)} | {"один": 1, "одну": 1, "две": 2}
-DATE = re.compile(r"\b(?:(?:на|к|в|до|во)\s+)?(послезавтра|завтра|сегодня|" +
+DATE = re.compile(r"(?<!\bза )(?<!\bот )\b(?:(?:на|к|в|до|во)\s+)?(послезавтра|завтра|сегодня|" +
                   "|".join(DAYS) + r"|\d{1,2}\.\d{1,2}(?:\.\d{4})?)\b", re.I)
 TIME = re.compile(r"\b(?:(?:в|к|до)\s+(\d{1,2}|" + "|".join(NUM) +
                   r")(?:(?::|\s+)(\d{2}))?|(\d{1,2}):(\d{2}))"
-                  r"(?:\s+час(?:а|ов)?)?(?:\s+(утра|дня|вечера|ночи))?\b", re.I)
+                  r"(\s+час(?:а|ов)?)?(?:\s+(утра|дня|вечера|ночи))?\b", re.I)
+
+
+WEEKDAY = r"(?:понедельник|вторник|сред|четверг|пятниц|суббот|воскресень)\w*"
+UNSUPPORTED = re.compile(
+    r"\bчерез\s+(?:\w+\s+)?(?:минут|час|день|дн[яе]|недел|месяц)\w*"
+    r"|\bследующ\w+\s+(?:" + WEEKDAY + r"|недел\w*|месяц\w*)"
+    r"|\b\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\b"
+    r"|\b(?:до|к)\s+(?:понедельник[ау]|вторник[ау]|сред[ые]|четверг[ау]|пятниц[ые]|суббот[ые]|воскресень[яю])\b", re.I)
+
+
+def find_times(text, day):
+    """Голое «в 2» считается временем только рядом с датой или в конце фразы."""
+    found = []
+    for m in TIME.finditer(text):
+        explicit = m[3] or m[2] or m[5] or m[6]
+        near_date = False
+        if day:
+            gap = text[day.end():m.start()] if m.start() >= day.end() else text[m.end():day.start()]
+            near_date = not gap.strip(" ,")
+        at_end = re.match(r"[\s,.]*(?:$|(?:назначь|исполнитель|ответственный)\b)", text[m.end():], re.I)
+        if explicit or near_date or at_end:
+            found.append(m)
+    return found
 
 
 def number(s):
@@ -20,8 +43,11 @@ def number(s):
 def extract_due(text, now):
     day = DATE.search(text)
     clock_text = DATE.sub(lambda m: " " * len(m[0]), text)
-    hour = TIME.search(clock_text)
-    if len(DATE.findall(text)) > 1 or len(TIME.findall(clock_text)) > 1:
+    times = find_times(clock_text, day)
+    hour = times[0] if times else None
+    if UNSUPPORTED.search(text) or (day and not hour and re.search(r"\b(?:утром|дн[её]м|вечером|ночью)\b", text, re.I)):
+        raise ValueError("Не понимаю такой срок. Укажите дату и время, например 25.12 в 13:00.")
+    if len(DATE.findall(text)) > 1 or len(times) > 1:
         raise ValueError("Укажите один срок для одной задачи.")
     if not (day or hour):
         return text, None
@@ -41,10 +67,15 @@ def extract_due(text, now):
                 target += timedelta(days=delta)
         if hour:
             h, m = number(hour[1] or hour[3]), int(hour[2] or hour[4] or 0)
-            period = (hour[5] or "").lower()
+            period = (hour[6] or "").lower()
             if period and h > 12:
                 raise ValueError
-            if period in ("дня", "вечера") and h < 12:
+            midnight = period == "вечера" and h == 12
+            if midnight:
+                h = 0
+                if day:
+                    target += timedelta(days=1)
+            if period in ("дня", "вечера") and h < 12 and not midnight:
                 h += 12
             if period == "ночи" and h == 12:
                 h = 0
@@ -65,7 +96,8 @@ def parse(text, now=None):
     now = now or datetime.now(TZ)
     t = " ".join(text.split()).strip(" ,.!?")
     t = re.sub(r"^(?:пожалуйста|бот)[, ]+", "", t, flags=re.I)
-    if re.fullmatch(r"(?:/tasks|(?:(?:покажи|выведи|открой) )?(?:все |список )?задач[и]?)", t, re.I):
+    t = re.sub(r"[, ]+пожалуйста$", "", t, flags=re.I)
+    if re.fullmatch(r"(?:/tasks|(?:(?:покажи|выведи|открой) )?(?:(?:все|мои|список) )*задач[и]?)", t, re.I):
         return {"op": "list"}
     if re.fullmatch(r"/users|(?:покажи )?исполнител(?:и|ей)", t, re.I):
         return {"op": "users"}
@@ -98,7 +130,9 @@ def parse(text, now=None):
     rest = rest.strip(" ,:")
     if verb == "назначь":
         rest = "исполнитель " + rest
-    person = re.search(r"\b(?:назначь|исполнитель|ответственный)\s*:?\s+(?:на\s+)?(.+)$", rest, re.I)
+    # «ответственный банк» — часть названия: после «ответственный» ждём имя с заглавной
+    person = re.search(r"\b(?:(?i:назначь|исполнитель)\s*:?\s+(?:(?i:на)\s+)?"
+                       r"|(?i:ответственный)(?:\s*:\s*|\s+(?:(?i:на)\s+)?(?=[A-ZА-ЯЁ])))(.+)$", rest)
     if person:
         result["person"] = person[1].strip(" ,")
         rest = rest[:person.start()].strip(" ,")

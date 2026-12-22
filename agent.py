@@ -38,9 +38,9 @@ PROMPT = """Преобразуй одну просьбу в одну коман�
 Время по Бишкеку. Дату оставь относительной либо ДД.ММ.ГГГГ."""
 
 
-def understand(text):
+def understand(text, now=None):
     try:
-        return parse(text), None
+        return parse(text, now), None
     except ValueError:
         llm = os.getenv("OLLAMA_MODEL")
         if not llm or text.startswith("/"):
@@ -58,4 +58,4 @@ def understand(text):
         raise ValueError("Проверьте запуск Ollama и имя модели или используйте команды /help.") from None
     if not isinstance(normalized, str) or not normalized:
         raise ValueError("Не понял команду. Примеры в /help.")
-    return parse(normalized), normalized
+    return parse(normalized, now), normalized
