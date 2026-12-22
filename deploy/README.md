@@ -7,7 +7,7 @@
 1. Проверьте локально /tasks и голосовое сообщение, затем остановите локального бота через Ctrl+C. Один токен должен обслуживать один процесс. После переноса не запускайте run.cmd с тем же токеном.
 2. В PowerShell замените ubuntu на имя SSH-пользователя хостинга, а IP_СЕРВЕРА на адрес VPS. При первом подключении сравните отпечаток SSH с данными хостинга.
 
-       cd F:\task_list_ai
+       cd F:\claude-yougile-voice-agent
        scp .\deploy\setup.sh ubuntu@IP_СЕРВЕРА:~/setup.sh
        ssh ubuntu@IP_СЕРВЕРА
 
@@ -16,7 +16,7 @@
        sed -i 's/\r$//' ~/setup.sh
        sudo bash ~/setup.sh
 
-4. Установщик загрузит проверенную версию 2948d61 из публичного репозитория TheViriz/yougile-voice-agent. В nano перенесите из локального .env значения TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_IDS, YOUGILE_API_KEY и YOUGILE_COLUMN_ID. Оставьте WHISPER_MODEL=base и пустой OLLAMA_MODEL. Сохраните через Ctrl+O, Enter и Ctrl+X. Значения ключей не добавляйте в команды терминала, GitHub или чат.
+4. Установщик загрузит проверенную версию 9c65232 из публичного репозитория TheViriz/claude-yougile-voice-agent. В nano перенесите из локального .env значения TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_IDS, YOUGILE_API_KEY и YOUGILE_COLUMN_ID. Оставьте WHISPER_MODEL=base и пустой OLLAMA_MODEL. Сохраните через Ctrl+O, Enter и Ctrl+X. Значения ключей не добавляйте в команды терминала, GitHub или чат.
 5. После тестов, проверки YouGile и загрузки Whisper появится статус службы. Проверьте /tasks в Telegram, отправьте «Создай задачу проверка завтра в час дня» и отмените черновик. Закройте SSH через exit и повторите /tasks. Компьютер теперь можно выключить.
 
 ## Управление на сервере

@@ -9,8 +9,8 @@ if [[ $ID != ubuntu || $VERSION_ID != 24.04 || $(uname -m) != x86_64 || ! -d /ru
 fi
 dir=/opt/yougile-voice
 unit=yougile-voice.service
-repo=https://github.com/TheViriz/yougile-voice-agent.git
-rev=2948d61087133578429865e70c3aa77f0f989a21
+repo=https://github.com/TheViriz/claude-yougile-voice-agent.git
+rev=9c65232d03a64c7c66086a6bcd1198cf6ad85ec4
 apt-get update
 apt-get install -y git python3-venv libgomp1 ca-certificates nano
 if ! id ygvoice >/dev/null 2>&1; then
