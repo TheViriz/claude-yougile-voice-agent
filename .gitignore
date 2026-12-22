@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.bootstrap/
+.venv/
+__pycache__/
+*.log
+*.wav
+*.ogg
+*.zip
